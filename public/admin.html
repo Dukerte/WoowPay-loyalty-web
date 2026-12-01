@@ -890,10 +890,22 @@ document.getElementById('l-btn').addEventListener('click', login);
 // ══════════════════════════════════════════════════════════════
 //  APP INIT / VIEW SWITCHING
 // ══════════════════════════════════════════════════════════════
+// Accounts that may only see the Судалгаа (survey) tab. The database enforces
+// this too (read-only policy on survey_responses, no client data), so this
+// list only tidies the screen.
+const SURVEY_ONLY_EMAILS = ['prm.office.mn@gmail.com'];
+const NON_SURVEY_TABS = ['clients', 'prizes', 'raffle', 'booth'];
+
 function showApp(email) {
   document.getElementById('login-screen').style.display = 'none';
   document.getElementById('app').classList.add('visible');
   document.getElementById('topbar-user').textContent = email;
+  const surveyOnly = SURVEY_ONLY_EMAILS.includes(String(email || '').toLowerCase());
+  NON_SURVEY_TABS.forEach(v => {
+    const t = document.getElementById('tab-' + v);
+    if (t) t.style.display = surveyOnly ? 'none' : '';
+  });
+  if (surveyOnly) { switchView('survey'); return; }
   loadClients();
 }
 
