@@ -153,6 +153,9 @@
     border: 1px solid var(--border); border-radius: 9px;
     color: var(--text); font-size: 0.82rem; outline: none; cursor: pointer;
   }
+  /* Dropdown lists: dark panel with bright, readable text (the browser's
+     default white panel made the light text nearly invisible). */
+  .filter-sel option { background: var(--navy2); color: #fff; font-weight: 500; }
 
   /* Table */
   .table-wrap { padding: 0 24px 24px; overflow-x: auto; }
@@ -1013,14 +1016,23 @@ async function loadClients() {
   filterClients();
 }
 
-// Rebuilds the "Шагналын төрөл" dropdown from whatever prize labels
-// actually exist in spin_results, so it always reflects real data
-// instead of drifting out of sync with the prizes table. Preserves
-// the current selection across reloads where possible.
-function populatePrizeTypeFilter(results) {
+// Rebuilds the "Шагналын төрөл" dropdown from the prizes that are
+// CURRENTLY enabled (prizes table, in wheel order), so retired prizes no
+// longer clutter the list. If the prizes can't be loaded, it falls back to
+// the labels found in spin_results. Preserves the current selection.
+async function populatePrizeTypeFilter(results) {
   const sel = document.getElementById('filter-prize-type');
   const current = sel.value;
-  const labels = Array.from(new Set(results.map(r => r.prize_label).filter(Boolean))).sort();
+  let labels = [];
+  try {
+    const { data: prizeRows, error } = await sbClient
+      .from('prizes').select('label, sort_order').eq('enabled', true)
+      .order('sort_order', { ascending: true }).order('label', { ascending: true });
+    if (!error && prizeRows) labels = Array.from(new Set(prizeRows.map(p => p.label).filter(Boolean)));
+  } catch (e) { /* fall back below */ }
+  if (!labels.length) {
+    labels = Array.from(new Set(results.map(r => r.prize_label).filter(Boolean))).sort();
+  }
   sel.innerHTML = '<option value="">Шагналын төрөл: Бүгд</option>'
     + labels.map(l => `<option value="${esc(l)}">${esc(l)}</option>`).join('');
   if (labels.includes(current)) sel.value = current;
