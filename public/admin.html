@@ -2687,7 +2687,7 @@ async function importRows(rows) {
     );
   } else {
     const mergedNote = mergedCount ? `, ${mergedCount} давхардсан дугаарт эрх нэмэгдлээ (кодгүй)` : '';
-    showToast(`${insertedOk} шинэ харилцагч импортлогдлоо ✓${genNote}${mergedNote}`, 'success');
+    showToast(`${insertedOk} шинэ харилцагч импортлогдлоо ✓${genNote}${mergedNote}`, 'success', 15000);
   }
   loadClients();
 }
@@ -2712,12 +2712,12 @@ function esc(s) {
 }
 
 let toastTimer;
-function showToast(msg, type = 'success') {
+function showToast(msg, type = 'success', durationMs = 2800) {
   const t = document.getElementById('toast');
   t.textContent = msg;
   t.className = `toast ${type} show`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.classList.remove('show'); }, 2800);
+  toastTimer = setTimeout(() => { t.classList.remove('show'); }, durationMs);
 }
 </script>
 </body>
