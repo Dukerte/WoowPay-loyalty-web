@@ -2548,6 +2548,20 @@ async function importRows(rows) {
     q => q.order('created_at', { ascending: true })
   );
   if (fetchErr) { showToast('Одоо байгаа кодуудыг уншиж чадсангүй: ' + fetchErr.message, 'error'); return; }
+
+  // Safety net: if the client list came back short (a hiccup while paging),
+  // existing customers look brand new and get a SECOND code. Compare with
+  // the real total and stop instead of importing on a partial list.
+  const { count: totalClients, error: countErr } = await sbClient
+    .from('clients').select('id', { count: 'exact', head: true });
+  const loadedClients = (existingRows || []).length;
+  if (countErr || totalClients == null || loadedClients < totalClients - 20) {
+    showToast(
+      `Одоо байгаа харилцагчдыг бүрэн уншиж чадсангүй (${loadedClients}/${totalClients ?? '?'}). Давхар код үүсэхээс сэргийлж импортыг зогсоолоо — дахин оролдоно уу.`,
+      'error', 15000,
+    );
+    return;
+  }
   const usedCodes = new Set((existingRows || []).map(r => r.code));
   const existingByPhone = new Map();
   (existingRows || []).forEach(r => {
