@@ -11,7 +11,8 @@ export function SpinScreen(
   phone: string,
   prizes: Prize[],
   onDone: () => void,
-  onFinished: (won: Prize[], code: string) => void
+  onFinished: (won: Prize[], code: string) => void,
+  onSaveFailed: () => void
 ): HTMLElement {
   const wonThisSession: Prize[] = [];
   const el         = document.createElement('div');
@@ -27,6 +28,7 @@ export function SpinScreen(
     ? phone.slice(0, 4) + ' ' + phone.slice(4)
     : phone;
 
+  let saving    = false; // a finished spin is being confirmed by the server
   let spinsUsed = 0;
   let spinsLeft = totalSpins;
   // Mutable copy: "Хүрд эргүүлэх +N эрх" prizes grant bonus spins mid-session,
@@ -105,11 +107,18 @@ export function SpinScreen(
 
   const { el: canvas, spin, isSpinning } = SpinWheel({
     prizes,
-    onResult(prize) {
+    async onResult(prize) {
+      // Announce the prize only once the server has saved it, so nobody is
+      // shown a win that doesn't exist in the admin.
+      saving = true;
+      spinBtn.disabled = true;
+      const saved = await recordSpin(code, prize.label);
+      saving = false;
+      if (!saved) { onSaveFailed(); return; }
+
       spinsUsed++;
       spinsLeft--;
       wonThisSession.push(prize);
-      recordSpin(code, prize.label); // fire-and-forget Supabase update + prize log
 
       // "Хүрд эргүүлэх +N эрх" prizes grant bonus spins — mirror what
       // record_spin() now credits server-side so the on-screen count
@@ -124,13 +133,13 @@ export function SpinScreen(
 
       renderHeader();
       updateLabel();
-      if (spinsLeft <= 0) spinBtn.disabled = true;
+      spinBtn.disabled = spinsLeft <= 0;
       const spinsLeftAtWin = spinsLeft;
       modal.show(prize, spinsLeft, code, () => {
         // Re-enable spin button and trigger next spin
         spinBtn.disabled = false;
         spin();
-        setTimeout(() => { if (spinsLeft > 0) spinBtn.disabled = false; }, 5500);
+        setTimeout(() => { if (spinsLeft > 0 && !saving) spinBtn.disabled = false; }, 5500);
       }, () => {
         // Closed out — if this was their last spin, show the closing
         // summary screen instead of dropping straight back to code entry.
@@ -141,10 +150,10 @@ export function SpinScreen(
   });
 
   spinBtn.addEventListener('click', () => {
-    if (isSpinning() || spinsLeft <= 0) return;
+    if (isSpinning() || saving || spinsLeft <= 0) return;
     spinBtn.disabled = true;
     spin();
-    setTimeout(() => { if (spinsLeft > 0) spinBtn.disabled = false; }, 5500);
+    setTimeout(() => { if (spinsLeft > 0 && !saving) spinBtn.disabled = false; }, 5500);
   });
 
   wheelWrap.appendChild(pointer);
