@@ -3,6 +3,7 @@ import type { Prize, UserType } from './types';
 import { CodeEntry } from './components/CodeEntry';
 import { SpinScreen } from './components/SpinScreen';
 import { EndScreen } from './components/EndScreen';
+import { Notice } from './components/Notice';
 import { fetchPrizes } from './data/prizeService';
 
 const app = document.getElementById('app')!;
@@ -18,9 +19,28 @@ async function showSpinScreen(userType: UserType, spins: number, code: string, p
   app.innerHTML = '<div class="ce-loading">Ачааллаж байна...</div>';
   const prizes = await fetchPrizes(userType, code);
   app.innerHTML = '';
+  if (!prizes.length) {
+    app.appendChild(Notice(
+      'Шагналын мэдээлэл ачаалсангүй',
+      'Интернэт холболтоо шалгаад дахин оролдоно уу. Таны эргүүлэх эрх хасагдаагүй.',
+      'Дахин оролдох',
+      () => showSpinScreen(userType, spins, code, phone),
+    ));
+    return;
+  }
   app.appendChild(SpinScreen(userType, code, spins, phone, prizes, showCodeEntry, (won: Prize[], wonCode: string) => {
     showEndScreen(won, wonCode);
-  }));
+  }, showSaveFailed));
+}
+
+function showSaveFailed() {
+  app.innerHTML = '';
+  app.appendChild(Notice(
+    'Эргэлт баталгаажсангүй',
+    'Холболт тасарсан эсвэл шагналын жагсаалт шинэчлэгдсэн байна. Кодоо дахин оруулж, үлдсэн эрхээ шалгаад үргэлжлүүлнэ үү.',
+    'Дахин оролдох',
+    showCodeEntry,
+  ));
 }
 
 function showEndScreen(won: Prize[], code: string) {
