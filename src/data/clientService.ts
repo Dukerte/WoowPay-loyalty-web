@@ -1,4 +1,4 @@
-import { hasSupabase, selectOne, rpc, rpcCall } from '../lib/supabase';
+import { hasSupabase, selectOne, rpcCall } from '../lib/supabase';
 import { validateCode }                from './codeValidator';
 import { verifyPhone }                 from './records';
 import type { CodeValidationResult, UserType } from '../types';
@@ -127,19 +127,26 @@ export async function verifyLinkTokenRemote(code: string, token: string): Promis
   }
 }
 
+const RECORD_TIMEOUT_MS = 12_000;
+
 /**
  * Record a spin via the SECURITY DEFINER stored function.
- * Passes the prize label so it gets logged in spin_results —
- * without this, the DB has no record of what a client actually won.
- * Fire-and-forget — errors are silently ignored.
+ * Passes the prize label so it gets logged in spin_results.
+ * Resolves true only when the server confirmed the spin was saved; false when
+ * it was rejected (e.g. the prize is no longer active) or the connection failed.
  */
-export async function recordSpin(code: string, prizeLabel: string): Promise<void> {
-  if (!hasSupabase()) return;
+export async function recordSpin(code: string, prizeLabel: string): Promise<boolean> {
+  if (!hasSupabase()) return false;
   try {
-    await rpc('record_spin', {
-      p_code:        code.toUpperCase(),
-      p_prize_label: prizeLabel,
-    });
+    const saved = await Promise.race([
+      rpcCall<boolean>('record_spin', {
+        p_code:        code.toUpperCase(),
+        p_prize_label: prizeLabel,
+      }),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), RECORD_TIMEOUT_MS)),
+    ]);
+    return saved === true;
+  } catch {
+    return false;
   }
-  catch { /* ignore */ }
 }

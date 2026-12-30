@@ -1,5 +1,4 @@
 import { hasSupabase, selectMany, rpcCall } from '../lib/supabase';
-import { PRIZES } from './prizes';
 import type { Prize, UserType } from '../types';
 
 interface DbPrize {
@@ -13,46 +12,52 @@ interface DbPrize {
   enabled:     boolean;
 }
 
+const LOAD_ATTEMPTS  = 3;
+const RETRY_DELAY_MS = 700;
+
+const toPrize = (r: DbPrize): Prize => ({
+  id:         r.id,
+  label:      r.label,
+  shortLabel: r.short_label,
+  emoji:      r.emoji,
+  desc:       r.description,
+  color:      r.color,
+  weight:     r.weight,
+});
+
+async function loadOnce(userType: UserType, code?: string): Promise<Prize[]> {
+  // Per-client wheel: prizes flagged eligible_only (e.g. ₮500,000 cash)
+  // are returned only for clients the admin has marked eligible.
+  if (code) {
+    const mine = await rpcCall<DbPrize[]>('get_prizes_for_code', { p_code: code.toUpperCase() });
+    if (mine && mine.length) return mine.map(toPrize);
+  }
+
+  // No code / RPC failed: public prize list WITHOUT any eligible-only
+  // prize, so a failure can never expose it to everyone.
+  const rows = await selectMany<DbPrize>(
+    'prizes',
+    { user_type: `eq.${userType}`, enabled: 'eq.true', eligible_only: 'eq.false' },
+    'sort_order.asc'
+  );
+  return rows.map(toPrize);
+}
+
 /**
  * Fetch the prize list + odds for a user type from Supabase (admin-editable).
- * Falls back to the static PRIZES in prizes.ts when Supabase is not
- * configured, unreachable, or the table is empty — so the wheel never
- * breaks even if the DB has an issue.
+ * Retries a few times, then returns [] so the caller can ask the user to try
+ * again. There is deliberately no built-in prize list: one used to exist, and
+ * whenever loading failed, clients won prizes WooW Pay doesn't offer.
  */
 export async function fetchPrizes(userType: UserType, code?: string): Promise<Prize[]> {
-  const fallback = PRIZES[userType];
+  if (!hasSupabase()) return [];
 
-  if (!hasSupabase()) return fallback;
-
-  const toPrize = (r: DbPrize): Prize => ({
-    id:         r.id,
-    label:      r.label,
-    shortLabel: r.short_label,
-    emoji:      r.emoji,
-    desc:       r.description,
-    color:      r.color,
-    weight:     r.weight,
-  });
-
-  try {
-    // Per-client wheel: prizes flagged eligible_only (e.g. ₮500,000 cash)
-    // are returned only for clients the admin has marked eligible.
-    if (code) {
-      const mine = await rpcCall<DbPrize[]>('get_prizes_for_code', { p_code: code.toUpperCase() });
-      if (mine && mine.length) return mine.map(toPrize);
-    }
-
-    // Fallback (no code / RPC failed): public prize list WITHOUT any
-    // eligible-only prize, so a failure can never expose it to everyone.
-    const rows = await selectMany<DbPrize>(
-      'prizes',
-      { user_type: `eq.${userType}`, enabled: 'eq.true', eligible_only: 'eq.false' },
-      'sort_order.asc'
-    );
-    if (!rows.length) return fallback;
-
-    return rows.map(toPrize);
-  } catch {
-    return fallback;
+  for (let attempt = 1; attempt <= LOAD_ATTEMPTS; attempt++) {
+    try {
+      const prizes = await loadOnce(userType, code);
+      if (prizes.length) return prizes;
+    } catch { /* network error — retry below */ }
+    if (attempt < LOAD_ATTEMPTS) await new Promise((r) => setTimeout(r, RETRY_DELAY_MS));
   }
+  return [];
 }
